@@ -6,59 +6,61 @@ public class CapsuleManager : MonoBehaviour
     [Header("Prefab")]
     public GameObject capsulePrefab;
 
-    [Header("Spawn Area")]
+    [Header("Spawn Area & Ramp-Up")]
     public float spawnRangeX = 50f;
     public float spawnRangeZ = 50f;
     public float spawnHeight = 1f;
+    public float maxSpawnsPerSecond = 20f; // Prevents Frame-1 UDP handshake flood
+    public static bool headlessMode = true;        // Automatically disables MeshRenderer & Collider for benchmarks
 
-    //Currently active capsules
     private List<GameObject> activeCapsules = new List<GameObject>();
-
-    // Inactive capsules available for reuse
     private Stack<GameObject> capsulePool = new Stack<GameObject>();
+
+    private int desiredCount = 0;
+    private float spawnAccumulator = 0f;
 
     public int ActiveCount => activeCapsules.Count;
 
     public void SetCapsuleCount(int targetCount)
     {
-        targetCount = Mathf.Max(0, targetCount);
+        desiredCount = Mathf.Max(0, targetCount);
 
-        //Spawn or retrieve capsules from the pool
-        while (activeCapsules.Count < targetCount)
-        {
-            SpawnCapsule();
-        }
-        while (activeCapsules.Count > targetCount)
+        // Despawning can happen immediately
+        while (activeCapsules.Count > desiredCount)
         {
             RemoveCapsule();
         }
+    }
 
-        Debug.Log($"Capsule count : {activeCapsules.Count}");
+    void Update()
+    {
+        if (activeCapsules.Count < desiredCount)
+        {
+            spawnAccumulator += maxSpawnsPerSecond * Time.deltaTime;
+            while (spawnAccumulator >= 1f && activeCapsules.Count < desiredCount)
+            {
+                SpawnCapsule();
+                spawnAccumulator -= 1f;
+            }
+        }
     }
 
     private void SpawnCapsule()
     {
-        GameObject capsule;
+        GameObject capsule = (capsulePool.Count > 0)
+            ? capsulePool.Pop()
+            : Instantiate(capsulePrefab, transform);
 
-        if (capsulePool.Count > 0)
-        {
-            // Reuse an existing capsule
-            capsule = capsulePool.Pop();
-        }
-        else
-        {
-            // Create a new capsule
-            capsule = Instantiate(capsulePrefab, transform);
-        }
+        // Toggle local rendering & physics for high-scale headless sweeps
+        if (capsule.TryGetComponent<MeshRenderer>(out var mr)) mr.enabled = !headlessMode;
+        if (capsule.TryGetComponent<Collider>(out var col)) col.enabled = !headlessMode;
 
-        // Generate random position
+        if (capsule.TryGetComponent<MeshClient>(out var client))
+            client.isHeadlessBot = true;
+
         float x = Random.Range(-spawnRangeX, spawnRangeX);
         float z = Random.Range(-spawnRangeZ, spawnRangeZ);
-
-        Vector3 position = 
-            new Vector3(x, spawnHeight, z);
-
-        capsule.transform.position = position;
+        capsule.transform.position = new Vector3(x, spawnHeight, z);
         capsule.transform.rotation = Quaternion.identity;
         capsule.SetActive(true);
 
@@ -68,14 +70,10 @@ public class CapsuleManager : MonoBehaviour
     private void RemoveCapsule()
     {
         int lastIndex = activeCapsules.Count - 1;
-
         GameObject capsule = activeCapsules[lastIndex];
-
         activeCapsules.RemoveAt(lastIndex);
 
-        // Disable instead of destroying
         capsule.SetActive(false);
-
         capsulePool.Push(capsule);
     }
 }

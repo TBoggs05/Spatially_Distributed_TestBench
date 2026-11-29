@@ -253,13 +253,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.6185935, y: 0, z: 0, w: 0.7857112}
-  m_LocalPosition: {x: -2.35, y: 99.13, z: -29.79}
+  m_LocalRotation: {x: 0.5, y: 0, z: 0, w: 0.8660254}
+  m_LocalPosition: {x: 0, y: 70, z: -58}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 76.427, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 60, y: 0, z: 0}
 --- !u!114 &330585547
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1458,62 +1458,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1594054430
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1594054432}
-  - component: {fileID: 1594054431}
-  m_Layer: 0
-  m_Name: ClientSwarm
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 0
---- !u!114 &1594054431
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1594054430}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b362d58f7104e43d19cdce6a9df6ec54, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::BotSwarmManager
-  serverIp: 127.0.0.1
-  region0Port: 7777
-  region1Port: 7778
-  targetBotCount: 100
-  pooledDriverCount: 10
-  spawnRatePerSecond: 10
-  maxX: 10
-  maxZ: 10
-  enableVisualization: 1
-  maxVisualizedBots: 1000
-  botMesh: {fileID: 10208, guid: 0000000000000000e000000000000000, type: 0}
-  botMaterial: {fileID: 2100000, guid: 75a839f6fe3de4e288dbf95e161f7f6f, type: 2}
---- !u!4 &1594054432
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1594054430}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -5.55322, y: 0, z: -3.93259}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1808902747
 GameObject:
   m_ObjectHideFlags: 0
@@ -1866,4 +1810,3 @@ SceneRoots:
   - {fileID: 2018328495}
   - {fileID: 1176085866}
   - {fileID: 1090029312}
-  - {fileID: 1594054432}

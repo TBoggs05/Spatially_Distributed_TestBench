@@ -67,7 +67,7 @@ public class RegionalServer : MonoBehaviour
      receiveQueueCapacity: 16384
         );
         clientSettings.WithSimulatorStageParameters(
-            maxPacketCount: 10000, 
+            maxPacketCount: 10000, //originally 10000, set up to 32768 
             maxPacketSize: 1400, //transport MTU
             packetDelayMs: simulatedLatencyMs, //fake delay baseline
             packetJitterMs: 2 //fake jitter

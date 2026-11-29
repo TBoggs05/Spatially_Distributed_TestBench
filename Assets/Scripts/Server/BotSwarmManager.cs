@@ -271,112 +271,112 @@ public class BotSwarmManager : MonoBehaviour
         if (bot.pendingConn.IsCreated && drv.GetConnectionState(bot.pendingConn) == NetworkConnection.State.Connected)
         {
             double handoffMs = (Time.realtimeSinceStartup - bot.handoffStartTime) * 1000.0;
-handoffWindowSamples.Add(handoffMs);
-if (bot.retiringConn.IsCreated)
-drv.Disconnect(bot.retiringConn);
-if (bot.serverConn.IsCreated && drv.GetConnectionState(bot.serverConn) == NetworkConnection.State.Connected)
-{
-if (drv.BeginSend(NetworkPipeline.Null, bot.serverConn, out DataStreamWriter uw) >= 0)
-{
-uw.WriteByte((byte)PacketType.ClientUnregister);
-drv.EndSend(uw);
-}
-}
-bot.retiringConn = bot.serverConn;
-bot.retiringConnTime = Time.time + 0.06f;
-bot.serverConn = bot.pendingConn;
-bot.pendingConn = default;
-bot.connectedToActiveServer = false;
-bot.handoffInProgress = false;
-}
-// 3. Close retiring socket after server delay queue drains
-if (bot.retiringConn.IsCreated && Time.time >= bot.retiringConnTime)
-{
-drv.Disconnect(bot.retiringConn);
-bot.retiringConn = default;
-}
-// 4. Send registration or movement input
-if (!bot.serverConn.IsCreated || bot.handoffInProgress)
-return;
-if (drv.GetConnectionState(bot.serverConn) != NetworkConnection.State.Connected)
-return;
-if (!bot.connectedToActiveServer)
-{
-if (drv.BeginSend(NetworkPipeline.Null, bot.serverConn, out DataStreamWriter w) >= 0)
-{
-w.WriteByte((byte)PacketType.ClientRegistration);
-w.WriteInt(bot.playerId);
-w.WriteFloat(bot.currentPosition.x);
-w.WriteFloat(bot.currentPosition.y);
-drv.EndSend(w);
-bot.connectedToActiveServer = true;
-}
-return;
-}
-if (Time.time >= bot.nextDirectionChangeTime)
-PickNewDirection(bot);
-if (bot.currentPosition.x > maxX) bot.moveDir.x = -Mathf.Abs(bot.moveDir.x);
-if (bot.currentPosition.x < -maxX) bot.moveDir.x = Mathf.Abs(bot.moveDir.x);
-if (bot.currentPosition.y > maxZ) bot.moveDir.y = -Mathf.Abs(bot.moveDir.y);
-if (bot.currentPosition.y < -maxZ) bot.moveDir.y = Mathf.Abs(bot.moveDir.y);
-bot.inputSeq++;
-if (drv.BeginSend(NetworkPipeline.Null, bot.serverConn, out DataStreamWriter iw) >= 0)
-{
-iw.WriteByte((byte)PacketType.ClientInput);
-iw.WriteInt(bot.playerId);
-iw.WriteUInt(bot.inputSeq);
-iw.WriteFloat(bot.moveDir.x);
-iw.WriteFloat(bot.moveDir.y);
-iw.WriteDouble(Time.realtimeSinceStartupAsDouble);
-drv.EndSend(iw);
-}
-}
-private void PickNewDirection(VirtualBot bot)
-{
-float angle = Random.Range(0f, Mathf.PI * 2f);
-bot.moveDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)).normalized;
-bot.nextDirectionChangeTime = Time.time + Random.Range(1.5f, 4.0f);
-}
-private void FlushMetricsWindow()
-{
-if (rttWindowSamples.Count == 0) return;
-rttWindowSamples.Sort();
-int n = rttWindowSamples.Count;
-double p50 = rttWindowSamples[n / 2];
-double p95 = rttWindowSamples[Mathf.Clamp((int)(n * 0.95f), 0, n - 1)];
-double p99 = rttWindowSamples[Mathf.Clamp((int)(n * 0.99f), 0, n - 1)];
-double meanHandoff = 0.0;
-if (handoffWindowSamples.Count > 0)
-{
-for (int i = 0; i < handoffWindowSamples.Count; i++)
-meanHandoff += handoffWindowSamples[i];
-meanHandoff /= handoffWindowSamples.Count;
-}
-csvLog.AppendLine($"{Time.time:F2},{bots.Count},{n},{p50:F2},{p95:F2},{p99:F2},{handoffWindowSamples.Count},{meanHandoff:F2}");
-rttWindowSamples.Clear();
-handoffWindowSamples.Clear();
-}
-private void RenderBotsInstanced()
-{
-int renderCount = Mathf.Min(bots.Count, Mathf.Min(maxVisualizedBots, 1023));
-for (int i = 0; i < renderCount; i++)
-{
-Vector2 p = bots[i].currentPosition;
-renderMatrices[i] = Matrix4x4.TRS(new Vector3(p.x, 1f, p.y), Quaternion.identity, Vector3.one);
-}
-Graphics.DrawMeshInstanced(botMesh, 0, botMaterial, renderMatrices, renderCount);
-}
-void OnDestroy()
-{
-FlushMetricsWindow();
-if (!string.IsNullOrEmpty(logPath))
-File.WriteAllText(logPath, csvLog.ToString());
-if (drivers != null)
-{
-for (int i = 0; i < drivers.Length; i++)
-{
-if (drivers[i].IsCreated) drivers[i].Dispose();
-}
-}
-}
+            handoffWindowSamples.Add(handoffMs);
+            if (bot.retiringConn.IsCreated)
+                drv.Disconnect(bot.retiringConn);
+            if (bot.serverConn.IsCreated && drv.GetConnectionState(bot.serverConn) == NetworkConnection.State.Connected)
+            {
+                if (drv.BeginSend(NetworkPipeline.Null, bot.serverConn, out DataStreamWriter uw) >= 0)
+                {
+                    uw.WriteByte((byte)PacketType.ClientUnregister);
+                    drv.EndSend(uw);
+                }
+            }
+            bot.retiringConn = bot.serverConn;
+            bot.retiringConnTime = Time.time + 0.06f;
+            bot.serverConn = bot.pendingConn;
+            bot.pendingConn = default;
+            bot.connectedToActiveServer = false;
+            bot.handoffInProgress = false;
+        }
+        // 3. Close retiring socket after server delay queue drains
+        if (bot.retiringConn.IsCreated && Time.time >= bot.retiringConnTime)
+        {
+            drv.Disconnect(bot.retiringConn);
+            bot.retiringConn = default;
+        }
+        // 4. Send registration or movement input
+        if (!bot.serverConn.IsCreated || bot.handoffInProgress)
+            return;
+        if (drv.GetConnectionState(bot.serverConn) != NetworkConnection.State.Connected)
+            return;
+        if (!bot.connectedToActiveServer)
+        {
+            if (drv.BeginSend(NetworkPipeline.Null, bot.serverConn, out DataStreamWriter w) >= 0)
+            {
+                w.WriteByte((byte)PacketType.ClientRegistration);
+                w.WriteInt(bot.playerId);
+                w.WriteFloat(bot.currentPosition.x);
+                w.WriteFloat(bot.currentPosition.y);
+                drv.EndSend(w);
+                bot.connectedToActiveServer = true;
+            }
+            return;
+        }
+        if (Time.time >= bot.nextDirectionChangeTime)
+            PickNewDirection(bot);
+        if (bot.currentPosition.x > maxX) bot.moveDir.x = -Mathf.Abs(bot.moveDir.x);
+        if (bot.currentPosition.x < -maxX) bot.moveDir.x = Mathf.Abs(bot.moveDir.x);
+        if (bot.currentPosition.y > maxZ) bot.moveDir.y = -Mathf.Abs(bot.moveDir.y);
+        if (bot.currentPosition.y < -maxZ) bot.moveDir.y = Mathf.Abs(bot.moveDir.y);
+        bot.inputSeq++;
+        if (drv.BeginSend(NetworkPipeline.Null, bot.serverConn, out DataStreamWriter iw) >= 0)
+        {
+            iw.WriteByte((byte)PacketType.ClientInput);
+            iw.WriteInt(bot.playerId);
+            iw.WriteUInt(bot.inputSeq);
+            iw.WriteFloat(bot.moveDir.x);
+            iw.WriteFloat(bot.moveDir.y);
+            iw.WriteDouble(Time.realtimeSinceStartupAsDouble);
+            drv.EndSend(iw);
+        }
+    }
+    private void PickNewDirection(VirtualBot bot)
+    {
+        float angle = Random.Range(0f, Mathf.PI * 2f);
+        bot.moveDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)).normalized;
+        bot.nextDirectionChangeTime = Time.time + Random.Range(1.5f, 4.0f);
+    }
+    private void FlushMetricsWindow()
+    {
+    if (rttWindowSamples.Count == 0) return;
+        rttWindowSamples.Sort();
+        int n = rttWindowSamples.Count;
+        double p50 = rttWindowSamples[n / 2];
+        double p95 = rttWindowSamples[Mathf.Clamp((int)(n * 0.95f), 0, n - 1)];
+        double p99 = rttWindowSamples[Mathf.Clamp((int)(n * 0.99f), 0, n - 1)];
+        double meanHandoff = 0.0;
+        if (handoffWindowSamples.Count > 0)
+        {
+            for (int i = 0; i < handoffWindowSamples.Count; i++)
+            meanHandoff += handoffWindowSamples[i];
+            meanHandoff /= handoffWindowSamples.Count;
+        }
+        csvLog.AppendLine($"{Time.time:F2},{bots.Count},{n},{p50:F2},{p95:F2},{p99:F2},{handoffWindowSamples.Count},{meanHandoff:F2}");
+        rttWindowSamples.Clear();
+        handoffWindowSamples.Clear();
+    }
+    private void RenderBotsInstanced()
+    {
+        int renderCount = Mathf.Min(bots.Count, Mathf.Min(maxVisualizedBots, 1023));
+        for (int i = 0; i < renderCount; i++)
+        {
+            Vector2 p = bots[i].currentPosition;
+            renderMatrices[i] = Matrix4x4.TRS(new Vector3(p.x, 1f, p.y), Quaternion.identity, Vector3.one);
+        }
+        Graphics.DrawMeshInstanced(botMesh, 0, botMaterial, renderMatrices, renderCount);
+    }
+    void OnDestroy()
+    {
+        FlushMetricsWindow();
+        if (!string.IsNullOrEmpty(logPath))
+            File.WriteAllText(logPath, csvLog.ToString());
+        if (drivers != null)
+        {
+            for (int i = 0; i < drivers.Length; i++)
+            {
+                if (drivers[i].IsCreated) drivers[i].Dispose();
+            }
+        }
+    }
 }
