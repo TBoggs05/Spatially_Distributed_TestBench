@@ -52,12 +52,34 @@ public class SwarmMeshClient : MonoBehaviour
     private float handoffStartTime = 0f;
 
     private Renderer renderer;
+
+    // =========================================================================
+    // SHARED CLIENT TELEMETRY AGGREGATOR (1 Clean CSV Across All Bots)
+    // =========================================================================
+    private static StringBuilder sharedCsvLog = new StringBuilder(1024 * 256);
+    private static string sharedLogPath;
+    private static List<double> rttWindowSamples = new List<double>(8192);
+    private static List<double> handoffWindowSamples = new List<double>(1024);
+    private static float nextMetricsFlushTime = 1.0f;
+    private static bool telemetryInitialized = false;
+
+
     void Awake()
     {  
         renderer = GetComponent<Renderer>();
     }
     void OnEnable()
     {
+        if (!telemetryInitialized)
+        {
+            telemetryInitialized = true;
+            sharedCsvLog.Clear();
+            sharedCsvLog.AppendLine("Timestamp_s,ActiveBots,RttSamples,MedianRTT_Ms,P95RTT_Ms,P99RTT_Ms,HandoffCount,MedianHandoff_Ms,P99Handoff_Ms");
+            sharedLogPath = Path.Combine(Application.persistentDataPath, "swarm_client_metrics.csv");
+            nextMetricsFlushTime = Time.time + 1.0f;
+            Debug.Log($"[SwarmMeshClient] Aggregating client RTT metrics to: {sharedLogPath}");
+        }
+
         if (myPlayerId < 0) myPlayerId = Random.Range(1000, 999999);
         float spawnX = Random.Range(-maxX, maxX);
         if (Mathf.Abs(spawnX) < 0.5f) spawnX = (spawnX < 0f) ? -0.5f : 0.5f;
@@ -117,6 +139,12 @@ public class SwarmMeshClient : MonoBehaviour
         // Pump and drain the shared driver ONCE per frame across all active capsules
         if (lastNetworkFrame != Time.frameCount)
         {
+            if (Time.time >= nextMetricsFlushTime)
+            {
+                FlushClientMetricsWindow();
+                nextMetricsFlushTime = Time.time + 1.0f;
+            }
+
             lastNetworkFrame = Time.frameCount;
             driver.ScheduleUpdate().Complete();
             DrainSharedDriverEvents();
@@ -137,6 +165,10 @@ public class SwarmMeshClient : MonoBehaviour
         // Swap staged connection once handshake completes
         if (pendingConn.IsCreated && driver.GetConnectionState(pendingConn) == NetworkConnection.State.Connected)
         {
+
+             // Record how long the staged handoff handshake took
+            double handoffMs = (Time.time - handoffStartTime) * 1000.0;
+            handoffWindowSamples.Add(handoffMs);
             if (retiringConn.IsCreated)
             {
                 connToClient.Remove(retiringConn);
@@ -217,7 +249,7 @@ public class SwarmMeshClient : MonoBehaviour
                     if (state.EchoClientTimestamp > 0)
                     {
                         double rttMs = (Time.realtimeSinceStartupAsDouble - state.EchoClientTimestamp) * 1000.0;
-                        csvLog.AppendLine($"{Time.time:F3},{activeRegionIndex},{currentPosition.x:F2},{currentPosition.y:F2},{rttMs:F2}");
+                        rttWindowSamples.Add(rttMs);
                     }
                 }
             }
@@ -309,6 +341,39 @@ float angle = Random.Range(0f, Mathf.PI * 2f);
 botMoveDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)).normalized;
 nextDirectionChangeTime = Time.time + Random.Range(1.5f, 4.0f);
 }
+private static void FlushClientMetricsWindow()
+{
+    if (rttWindowSamples.Count == 0 && handoffWindowSamples.Count == 0)
+        return;
+
+    double p50Rtt = 0, p95Rtt = 0, p99Rtt = 0;
+    int rttCount = rttWindowSamples.Count;
+    if (rttCount > 0)
+    {
+        rttWindowSamples.Sort();
+        p50Rtt = rttWindowSamples[rttCount / 2];
+        p95Rtt = rttWindowSamples[Mathf.Clamp((int)(rttCount * 0.95f), 0, rttCount - 1)];
+        p99Rtt = rttWindowSamples[Mathf.Clamp((int)(rttCount * 0.99f), 0, rttCount - 1)];
+    }
+
+    double p50Handoff = 0, p99Handoff = 0;
+    int handoffCount = handoffWindowSamples.Count;
+    if (handoffCount > 0)
+    {
+        handoffWindowSamples.Sort();
+        p50Handoff = handoffWindowSamples[handoffCount / 2];
+        p99Handoff = handoffWindowSamples[Mathf.Clamp((int)(handoffCount * 0.99f), 0, handoffCount - 1)];
+    }
+
+    sharedCsvLog.AppendLine(
+        $"{Time.time:F2},{activeInstanceCount},{rttCount}," +
+        $"{p50Rtt:F2},{p95Rtt:F2},{p99Rtt:F2}," +
+        $"{handoffCount},{p50Handoff:F2},{p99Handoff:F2}"
+    );
+
+    rttWindowSamples.Clear();
+    handoffWindowSamples.Clear();
+}
 
 void OnDisable()
 {
@@ -340,8 +405,19 @@ void OnDisable()
     activeInstanceCount--;
     if (activeInstanceCount <= 0 && driver.IsCreated)
     {
-        driver.Dispose();
-        connToClient.Clear();
+         FlushClientMetricsWindow();
+        if (!string.IsNullOrEmpty(sharedLogPath) && sharedCsvLog.Length > 0)
+        {
+            File.WriteAllText(sharedLogPath, sharedCsvLog.ToString());
+            Debug.Log($"[SwarmMeshClient] Saved aggregated client CSV to {sharedLogPath}");
+        }
+        telemetryInitialized = false;
+
+        if (driver.IsCreated)
+        {
+            driver.Dispose();
+            connToClient.Clear();
+        }
         activeInstanceCount = 0;
     }
 }
