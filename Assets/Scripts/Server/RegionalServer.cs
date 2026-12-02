@@ -4,6 +4,10 @@ using Unity.Collections;
 using Unity.Networking.Transport;
 using Unity.Networking.Transport.Utilities;
 using UnityEngine;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+
 
 public class RegionalServer : MonoBehaviour
 {
@@ -45,7 +49,23 @@ public class RegionalServer : MonoBehaviour
     private readonly List<NetworkConnection> disconnectBuffer = new();
 
     // Set this slightly higher than your SimulatorPipelineStage (PacketDelayMs + PacketJitterMs)
-    private const double SimDrainGraceSeconds = 0.3; 
+    private const double SimDrainGraceSeconds = 0.3;
+
+    // Telemetry & Metric Tracking
+    private StringBuilder metricsCsv = new StringBuilder(1024 * 256);
+    private string metricsFilePath;
+    private int tickCounter = 0;
+
+    private long clientBytesOutTick = 0;
+    private long clientBytesInTick = 0;
+    private long meshBytesOutTick = 0;
+    private long meshBytesInTick = 0;
+    private int droppedSendsTick = 0;
+
+    private Process currentProcess;
+    private TimeSpan lastCpuTime;
+    private double lastCpuSampleWallTime;
+    private double cachedCpuPercent = 0.0;
 
 
     void Start()
@@ -66,15 +86,15 @@ public class RegionalServer : MonoBehaviour
             sendQueueCapacity: 16384, //originally 4096, upped for bigger population tests
      receiveQueueCapacity: 16384
         );
-        clientSettings.WithSimulatorStageParameters(
+      /*  clientSettings.WithSimulatorStageParameters(
             maxPacketCount: 10000, //originally 10000, set up to 32768 
             maxPacketSize: 1400, //transport MTU
             packetDelayMs: simulatedLatencyMs, //fake delay baseline
             packetJitterMs: 2 //fake jitter
-        );
+        );*/
 
         clientDriver = NetworkDriver.Create(clientSettings); //initialize the network driver to handle clients
-        simPipeline = clientDriver.CreatePipeline(typeof(SimulatorPipelineStage)); //pipeline that lets us inject artificial jitter, latency, packet loss
+       // simPipeline = clientDriver.CreatePipeline(typeof(SimulatorPipelineStage)); //pipeline that lets us inject artificial jitter, latency, packet loss
         clientDriver.Bind(NetworkEndpoint.AnyIpv4.WithPort(publicClientPort)); //bind socket
         clientDriver.Listen(); //open for connections
 
@@ -83,11 +103,29 @@ public class RegionalServer : MonoBehaviour
         meshDriver.Listen();
         //NetworkConnection - burst compatible and unmanaged => so we put it in container safely and pass to C# job workers
         clientConnections = new NativeList<NetworkConnection>(1200, Allocator.Persistent); //A list of networkconnection structs for handling individual clients
+
+        //METRIC HANDLING
+        currentProcess = Process.GetCurrentProcess();
+        lastCpuTime = currentProcess.TotalProcessorTime;
+        lastCpuSampleWallTime = Time.realtimeSinceStartupAsDouble;
+
+        metricsFilePath = Path.Combine(Application.persistentDataPath, $"server_region_{regionId}_metrics.csv");
+        File.WriteAllText(metricsFilePath, "Timestamp_s,RegionId,AuthPlayers,GhostPlayers,TotalEntities,TickTime_ms,CpuPercent,ClientBytesOut,ClientBytesIn,MeshBytesOut,MeshBytesIn,DroppedSends\n");
+        UnityEngine.Debug.Log($"[RegionalServer {regionId}] Logging metrics to: {metricsFilePath}");
+
     }
     void FixedUpdate()
     {
         if (!clientDriver.IsCreated || !meshDriver.IsCreated) return; //check to make sure network drivers have been created to avoid null refs
-     
+        //start a stopwatch to measure the time taken for this tick
+        Stopwatch tickWatch = Stopwatch.StartNew();
+        clientBytesOutTick = 0;
+        clientBytesInTick = 0;
+        meshBytesOutTick = 0;
+        meshBytesInTick = 0;
+        droppedSendsTick = 0;
+
+
         ProcessPendingDisconnects();
         //schedule internal C# Job system network loop. Blocks main thread until all network I/O finishes.
         clientDriver.ScheduleUpdate().Complete();
@@ -100,8 +138,39 @@ public class RegionalServer : MonoBehaviour
         CheckBordersAndSyncGhosts();
         CleanupStaleGhosts();
         BroadcastWorldSnapshots();
-        
-        
+
+        //stop the stopwatch and record the elapsed time for this tick
+        tickWatch.Stop();
+        double tickMs = tickWatch.Elapsed.TotalMilliseconds;
+
+        double now = Time.realtimeSinceStartupAsDouble;
+        double wallDelta = now - lastCpuSampleWallTime;
+        if (wallDelta >= 0.5)
+        {
+            TimeSpan currentCpu = currentProcess.TotalProcessorTime;
+            double cpuDeltaSec = (currentCpu - lastCpuTime).TotalSeconds;
+            cachedCpuPercent = (cpuDeltaSec / (wallDelta * Environment.ProcessorCount)) * 100.0;
+            lastCpuTime = currentCpu;
+            lastCpuSampleWallTime = now;
+        }
+
+        int authCount = authPlayers.Count;
+        int ghostCount = ghostPlayers.Count;
+
+        metricsCsv.AppendLine(
+            $"{Time.time:F3},{regionId},{authCount},{ghostCount},{authCount + ghostCount}," +
+            $"{tickMs:F4},{cachedCpuPercent:F2}," +
+            $"{clientBytesOutTick},{clientBytesInTick},{meshBytesOutTick},{meshBytesInTick},{droppedSendsTick}"
+        );
+
+        tickCounter++;
+        if (tickCounter >= 300)
+        {
+            FlushServerCsv();
+            tickCounter = 0;
+        }
+
+
     }
 
     private void DrainClientDriver()
@@ -121,6 +190,7 @@ public class RegionalServer : MonoBehaviour
     {
         if (cmd == NetworkEvent.Type.Data)
         {
+            clientBytesInTick += stream.Length;
             PacketType type = (PacketType)stream.ReadByte();
 
             if (type == PacketType.ClientRegistration)
@@ -241,6 +311,7 @@ private void CleanupPlayerConnection(NetworkConnection conn)
             }
             else if (cmd == NetworkEvent.Type.Data)
             {
+                meshBytesInTick += stream.Length;
                 PacketType type = (PacketType)stream.ReadByte();
                 if (type == PacketType.GhostSync)
                 {
@@ -312,18 +383,24 @@ private void CleanupPlayerConnection(NetworkConnection conn)
                 {
                     w.WriteByte((byte)PacketType.AuthorityHandoff);
                     MeshProtocol.WritePlayerState(ref w, in p);
+                    meshBytesOutTick += w.Length;
                     meshDriver.EndSend(w);
                 }
                 if (playerIdToConn.TryGetValue(p.PlayerId, out NetworkConnection clientConn))
                 {
                     if (clientConn.IsCreated && clientDriver.GetConnectionState(clientConn) == NetworkConnection.State.Connected)
                     {
-                        if (clientDriver.BeginSend(simPipeline, clientConn, out DataStreamWriter cw) >= 0)
+                        if (clientDriver.BeginSend(NetworkPipeline.Null, clientConn, out DataStreamWriter cw) >= 0)
                         {
                             cw.WriteByte((byte)PacketType.AuthorityHandoff);
                             cw.WriteInt(targetRegion);
                             cw.WriteInt(p.PlayerId);
+                            clientBytesOutTick += cw.Length;
                             clientDriver.EndSend(cw);
+                        }
+                        else
+                        {
+                            droppedSendsTick++;
                         }
                         // Queue the graceful disconnect so simPipeline finishes flushing
                         // both the WorldSnapshots and this AuthorityHandoff packet before closing the socket.
@@ -347,6 +424,7 @@ private void CleanupPlayerConnection(NetworkConnection conn)
                 {
                     w.WriteByte((byte)PacketType.GhostSync);
                     MeshProtocol.WritePlayerState(ref w, in p);
+                    meshBytesOutTick += w.Length;
                     meshDriver.EndSend(w);
                 }
             }
@@ -391,11 +469,15 @@ private void CleanupPlayerConnection(NetworkConnection conn)
             {
                 int chunkCount = Mathf.Min(maxEntitiesPerPacket, allEntities.Count - offset);
                 if (clientDriver.BeginSend(simPipeline, conn, out DataStreamWriter w) < 0)
+                {
+                    droppedSendsTick++;
                     break;
+                }
                 w.WriteByte((byte)PacketType.WorldSnapshot);
                 w.WriteInt(chunkCount);
                 for (int j = 0; j < chunkCount; j++)
                     MeshProtocol.WritePlayerState(ref w, allEntities[offset + j]);
+                clientBytesOutTick += w.Length;
                 clientDriver.EndSend(w);
             }
         }
@@ -442,5 +524,17 @@ private void CleanupPlayerConnection(NetworkConnection conn)
         if (clientDriver.IsCreated) clientDriver.Dispose();
         if (meshDriver.IsCreated) meshDriver.Dispose();
         if (clientConnections.IsCreated) clientConnections.Dispose();
+        FlushServerCsv();
     }
+
+    private void FlushServerCsv()
+    {
+        if (!string.IsNullOrEmpty(metricsFilePath) && metricsCsv.Length > 0)
+        {
+            File.AppendAllText(metricsFilePath, metricsCsv.ToString());
+            metricsCsv.Clear();
+        }
+    }
+
+    void OnApplicationQuit() => FlushServerCsv();
 }

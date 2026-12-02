@@ -43,7 +43,7 @@ public class SwarmMeshClient : MonoBehaviour
     private Vector2 botMoveDir;
     private float nextDirectionChangeTime = 0f;
 
-    private StringBuilder csvLog = new StringBuilder();
+    //private StringBuilder csvLog = new StringBuilder();
     private string logPath;
 
     private bool connectedToActiveServer = false;
@@ -65,20 +65,23 @@ public class SwarmMeshClient : MonoBehaviour
 
 
     void Awake()
-    {  
-        renderer = GetComponent<Renderer>();
+    {
+        if (!isHeadlessBot)
+        {
+            renderer = GetComponent<Renderer>();
+        }
     }
     void OnEnable()
     {
         if (!telemetryInitialized)
         {
             telemetryInitialized = true;
-            sharedCsvLog.Clear();
-            sharedCsvLog.AppendLine("Timestamp_s,ActiveBots,RttSamples,MedianRTT_Ms,P95RTT_Ms,P99RTT_Ms,HandoffCount,MedianHandoff_Ms,P99Handoff_Ms");
             sharedLogPath = Path.Combine(Application.persistentDataPath, "swarm_client_metrics.csv");
+            File.WriteAllText(sharedLogPath, "Timestamp_s,ActiveBots,RttSamples,MedianRTT_Ms,P95RTT_Ms,P99RTT_Ms,HandoffCount,MedianHandoff_Ms,P99Handoff_Ms\n");
             nextMetricsFlushTime = Time.time + 1.0f;
-            Debug.Log($"[SwarmMeshClient] Aggregating client RTT metrics to: {sharedLogPath}");
+            Debug.Log($"[SwarmMeshClient] Logging client RTT metrics to: {sharedLogPath}");
         }
+
 
         if (myPlayerId < 0) myPlayerId = Random.Range(1000, 999999);
         float spawnX = Random.Range(-maxX, maxX);
@@ -98,15 +101,15 @@ public class SwarmMeshClient : MonoBehaviour
                 sendQueueCapacity: 8192,
                 receiveQueueCapacity: 8192
             );
-            settings.WithSimulatorStageParameters(
-                maxPacketCount: 16384,
+           /* settings.WithSimulatorStageParameters(
+                maxPacketCount: 32768,
                 maxPacketSize: 1400,
                 packetDelayMs: 20,
                 packetJitterMs: 2
-            );
+            );*/
 
             driver = NetworkDriver.Create(settings);
-            simPipeline = driver.CreatePipeline(typeof(SimulatorPipelineStage));
+           // simPipeline = driver.CreatePipeline(typeof(SimulatorPipelineStage));
         }
 
         // Open this capsule's own independent NetworkConnection on the shared driver
@@ -114,22 +117,28 @@ public class SwarmMeshClient : MonoBehaviour
         {
             serverConn = driver.Connect(NetworkEndpoint.Parse(serverIp, region0Port));
             activeRegionIndex = 0;
-            if(renderer != null)
-                renderer.material.color = Color.blue;
+            if (!isHeadlessBot)
+            {
+                if (renderer != null)
+                    renderer.material.color = Color.blue;
+            }
         }
         else
         {
             serverConn = driver.Connect(NetworkEndpoint.Parse(serverIp, region1Port));
             activeRegionIndex = 1;
-            if(renderer != null)
-                renderer.material.color = Color.red;
+            if (!isHeadlessBot)
+            {
+                if (renderer != null)
+                    renderer.material.color = Color.red;
+            }
         }
 
         if (serverConn.IsCreated)
             connToClient[serverConn] = this;
 
-        csvLog.AppendLine("Timestamp,ActiveRegion,PlayerX,PlayerZ,RTT_Ms");
-        logPath = Path.Combine(Application.persistentDataPath, $"rtt_log_{myPlayerId}.csv");
+        //csvLog.AppendLine("Timestamp,ActiveRegion,PlayerX,PlayerZ,RTT_Ms");
+      //  logPath = Path.Combine(Application.persistentDataPath, $"rtt_log_{myPlayerId}.csv");
     }
 
     void Update()
@@ -266,13 +275,19 @@ public class SwarmMeshClient : MonoBehaviour
                 ushort newPort = (newRegion == 0) ? region0Port : region1Port;
                 if(activeRegionIndex == 0)
                 {
-                    if(renderer != null)
-                        renderer.material.color = Color.blue;
+                    if (!isHeadlessBot)
+                    {
+                        if (renderer != null)
+                            renderer.material.color = Color.blue;
+                    }
                 }
                 else
                 {
-                    if(renderer != null)
-                        renderer.material.color = Color.red;
+                    if (!isHeadlessBot)
+                    {
+                        if (renderer != null)
+                            renderer.material.color = Color.red;
+                    }
                 }
                 pendingConn = driver.Connect(NetworkEndpoint.Parse(serverIp, newPort));
                 if (pendingConn.IsCreated)
@@ -343,8 +358,8 @@ nextDirectionChangeTime = Time.time + Random.Range(1.5f, 4.0f);
 }
 private static void FlushClientMetricsWindow()
 {
-    if (rttWindowSamples.Count == 0 && handoffWindowSamples.Count == 0)
-        return;
+   // if (rttWindowSamples.Count == 0 && handoffWindowSamples.Count == 0)
+     //   return;
 
     double p50Rtt = 0, p95Rtt = 0, p99Rtt = 0;
     int rttCount = rttWindowSamples.Count;
@@ -365,17 +380,18 @@ private static void FlushClientMetricsWindow()
         p99Handoff = handoffWindowSamples[Mathf.Clamp((int)(handoffCount * 0.99f), 0, handoffCount - 1)];
     }
 
-    sharedCsvLog.AppendLine(
-        $"{Time.time:F2},{activeInstanceCount},{rttCount}," +
-        $"{p50Rtt:F2},{p95Rtt:F2},{p99Rtt:F2}," +
-        $"{handoffCount},{p50Handoff:F2},{p99Handoff:F2}"
-    );
+        string row = $"{Time.time:F2},{activeInstanceCount},{rttCount}," +
+                 $"{p50Rtt:F2},{p95Rtt:F2},{p99Rtt:F2}," +
+                 $"{handoffCount},{p50Handoff:F2},{p99Handoff:F2}\n";
+        File.AppendAllText(sharedLogPath, row);
 
-    rttWindowSamples.Clear();
-    handoffWindowSamples.Clear();
-}
+        rttWindowSamples.Clear();
+        handoffWindowSamples.Clear();
 
-void OnDisable()
+
+    }
+
+    void OnDisable()
 {
     if (driver.IsCreated)
     {
@@ -399,18 +415,18 @@ void OnDisable()
         }
     }
 
-    if (!string.IsNullOrEmpty(logPath) && csvLog.Length > 0)
-        File.WriteAllText(logPath, csvLog.ToString());
+   // if (!string.IsNullOrEmpty(logPath) && csvLog.Length > 0)
+       // File.WriteAllText(logPath, csvLog.ToString());
 
     activeInstanceCount--;
     if (activeInstanceCount <= 0 && driver.IsCreated)
     {
          FlushClientMetricsWindow();
-        if (!string.IsNullOrEmpty(sharedLogPath) && sharedCsvLog.Length > 0)
-        {
-            File.WriteAllText(sharedLogPath, sharedCsvLog.ToString());
-            Debug.Log($"[SwarmMeshClient] Saved aggregated client CSV to {sharedLogPath}");
-        }
+      //  if (!string.IsNullOrEmpty(sharedLogPath) && sharedCsvLog.Length > 0)
+      //  {
+       //     File.WriteAllText(sharedLogPath, sharedCsvLog.ToString());
+       //     Debug.Log($"[SwarmMeshClient] Saved aggregated client CSV to {sharedLogPath}");
+       // }
         telemetryInitialized = false;
 
         if (driver.IsCreated)

@@ -12,8 +12,7 @@ GameObject:
   - component: {fileID: 801922476695913274}
   - component: {fileID: 7464308617493899730}
   - component: {fileID: 6106779868122722065}
-  - component: {fileID: 7668689575731638010}
-  - component: {fileID: 8068792094971403834}
+  - component: {fileID: 8206959565997060159}
   m_Layer: 0
   m_Name: Capsule_Entity
   m_TagString: Untagged
@@ -116,27 +115,7 @@ CapsuleCollider:
   m_Height: 2
   m_Direction: 1
   m_Center: {x: 0, y: 0, z: 0}
---- !u!114 &7668689575731638010
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7688454708779678844}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b859e02529af4ef45b5c2285591f3758, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MeshClient
-  serverIp: 127.0.0.1
-  region0Port: 7777
-  region1Port: 7778
-  isHeadlessBot: 1
-  myPlayerId: -1
-  maxX: 10
-  maxZ: 10
-  activeRegionIndex: 0
---- !u!114 &8068792094971403834
+--- !u!114 &8206959565997060159
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -145,13 +124,13 @@ MonoBehaviour:
   m_GameObject: {fileID: 7688454708779678844}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5c72956685a99435bb7b44dd8ebecd35, type: 3}
+  m_Script: {fileID: 11500000, guid: 395bef7abbaaacd4d836f9ace949ea22, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SwarmMeshClient
+  m_EditorClassIdentifier: Assembly-CSharp::CentralizedClient
   serverIp: 127.0.0.1
   region0Port: 7777
   region1Port: 7778
   isHeadlessBot: 1
   myPlayerId: -1
-  maxX: 10
-  maxZ: 10
+  maxX: 50
+  maxZ: 50
